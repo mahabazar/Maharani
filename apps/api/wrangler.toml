@@ -1,0 +1,17 @@
+name = "maharani-mart-api-local"
+main = "src/index.ts"
+compatibility_date = "2026-12-06"
+compatibility_flags = ["nodejs_compat"]
+
+# Existing D1 database supplied by the project owner.
+# Local commands should continue to pass --local; remote migration/deployment
+# commands require explicit approval.
+[[d1_databases]]
+binding = "DB"
+database_name = "maharani"
+database_id = "b8ed8b97-c38d-4cce-be8a-710445fbda73"
+migrations_dir = "../../migrations"
+
+[vars]
+APP_ENV = "local"
+APP_ORIGIN = "http://localhost:3000"
