@@ -127,3 +127,62 @@ missing tables/columns/indexes/constraint problems, and exits non-zero on drift.
 * `d1_migrations` will **not** be created by this document.
 * No history rows are inserted by this document.
 * No migration is applied, no resource is created, nothing is deployed.
+
+---
+
+## Recorded finding — 2026-12-07 (live index check)
+
+The live database returned **21 indexes**. The repository defines **33**.
+
+| Migration | Indexes defined | Present live |
+| --- | --- | --- |
+| `0001_initial_schema.sql` | 18 | 18 ✅ |
+| `0002_auth_sessions.sql` | 3 | 3 ✅ |
+| `0003_catalog_storefront.sql` | 12 | **0** ❌ |
+
+Conclusion: live index set = exactly `0001 ∪ 0002`. **Migration 0003 is not applied.**
+This is consistent with the live `no such table: d1_migrations` error (Wrangler has
+never recorded any history on this database) — the schema was created by some other
+path that stopped after 0002.
+
+`0001` and `0002` are intact. The repair (later, with approval) is an additive
+`0004_*.sql` containing only 0003's objects — never a re-run of 0001–0003.
+
+### The 12 missing indexes (all from 0003)
+
+| Index | Table | Table created by 0003? |
+| --- | --- | --- |
+| `idx_inventory_movements_product` | inventory_movements | yes |
+| `idx_inventory_movements_created` | inventory_movements | yes |
+| `idx_order_status_events_order` | order_status_events | yes |
+| `idx_password_reset_requests_user` | password_reset_requests | yes |
+| `idx_offers_target` | offers | no |
+| `idx_orders_created` | orders | no |
+| `idx_orders_number` | orders | no |
+| `ux_orders_idempotency` | orders | no |
+| `idx_products_barcode` | products | no |
+| `idx_products_featured` | products | no |
+| `idx_products_category_status_updated` | products | no |
+| `idx_products_name` | products | no |
+
+### Still unproven (needs one more read-only query)
+
+Indexes only prove the *table set* of 0003 partially. The remaining question is
+whether 0003's `ALTER TABLE … ADD COLUMN` statements and its `CREATE VIRTUAL TABLE`
+ran. See "Diagnostic query" below.
+
+### Diagnostic query (single cell, read-only)
+
+```sql
+SELECT 'tables=' || COALESCE((SELECT group_concat(name,',') FROM sqlite_master WHERE type='table' AND name IN ('catalog_media','inventory_movements','order_status_events','password_reset_requests')),'(none)') || ' | products=' || (SELECT COUNT(*) FROM pragma_table_info('products') WHERE name IN ('search_text','barcode','is_featured','pack_size','unit_label','box_price_paise','box_units','subcategory_id')) || '/8 | offers=' || (SELECT COUNT(*) FROM pragma_table_info('offers') WHERE name IN ('title','apply_to','target_id','min_quantity','carton_only','priority')) || '/6 | orders=' || (SELECT COUNT(*) FROM pragma_table_info('orders') WHERE name IN ('idempotency_key','courier_reference','admin_note')) || '/3 | fts=' || (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name LIKE 'product_search%') AS diag;
+```
+
+A correctly migrated database prints:
+
+```
+tables=catalog_media,inventory_movements,order_status_events,password_reset_requests | products=8/8 | offers=6/6 | orders=3/3 | fts=6
+```
+
+`tables=(none)` and `0/8`, `0/6`, `0/3`, `fts=0` would mean **none** of 0003 ran — in
+which case the repair is simply "apply 0003's statements to a schema that matches
+0002", which is exactly what an additive `0004` file would contain.
