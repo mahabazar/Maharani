@@ -28,7 +28,8 @@
     "db:baseline": "node scripts/baseline-migrations.mjs",
     "admin:create": "node scripts/create-admin.mjs",
     "check:prod": "node scripts/verify-production-config.mjs",
-    "test:media": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/media.test.ts"
+    "test:media": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/media.test.ts",
+    "db:compare-live": "node scripts/compare-live-schema.mjs"
   },
   "dependencies": {
     "next": "^16.5.0",
