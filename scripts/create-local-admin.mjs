@@ -18,6 +18,18 @@ function wrangler(args) {
   return result.stdout;
 }
 
+/**
+ * Non-interactive password source for automated local setup only.
+ * The password is read from an environment variable (never from argv, so it
+ * cannot leak into shell history or process listings) and this path is
+ * hard-restricted to Wrangler `--local`.
+ */
+function envPassword() {
+  const value = process.env.MAHARANI_LOCAL_ADMIN_PASSWORD ?? '';
+  if (!value) return null;
+  return value;
+}
+
 function hiddenPassword() {
   return new Promise((resolvePassword, reject) => {
     if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== 'function') {
@@ -45,14 +57,15 @@ const sqlQuote = (value) => `'${value.replaceAll("'", "''")}'`;
 let tempDir;
 try {
   // All commands explicitly use --local. This script has no remote mode.
-  const output = wrangler(['d1', 'execute', 'maharani-mart-local', '--local', '--command', 'SELECT COUNT(*) AS count FROM admin_users', '--json']);
+  const output = wrangler(['d1', 'execute', 'maharani', '--local', '--command', 'SELECT COUNT(*) AS count FROM admin_users', '--json']);
   const jsonStart = output.indexOf('[');
   const parsed = JSON.parse(output.slice(jsonStart));
   const adminCount = Number(parsed?.[0]?.results?.[0]?.count);
   if (!Number.isFinite(adminCount)) throw new Error('Could not verify local D1 admin state; apply migrations first.');
   if (adminCount > 0) throw new Error('A local admin already exists. Use an authenticated admin-management flow instead.');
 
-  let password = await hiddenPassword();
+  let password = envPassword();
+  if (password === null) password = await hiddenPassword();
   if (password.length < 12 || password.length > 128) throw new Error('Password must be 12–128 characters.');
   const salt = randomBytes(16);
   const digest = pbkdf2Sync(password, salt, 600_000, 32, 'sha256');
@@ -65,7 +78,7 @@ try {
   tempDir = mkdtempSync(join(tmpdir(), 'maharani-admin-'));
   const sqlFile = join(tempDir, 'bootstrap.sql');
   writeFileSync(sqlFile, statements, { mode: 0o600, flag: 'wx' });
-  wrangler(['d1', 'execute', 'maharani-mart-local', '--local', '--file', sqlFile]);
+  wrangler(['d1', 'execute', 'maharani', '--local', '--file', sqlFile]);
   console.log(`Created initial local administrator for ${email}. No password was written to the repository.`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Could not create local administrator.');

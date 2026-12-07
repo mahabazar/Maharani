@@ -13,9 +13,13 @@
     "typecheck": "tsc --noEmit",
     "worker:dev": "wrangler dev --config apps/api/wrangler.toml",
     "worker:typecheck": "tsc -p apps/api/tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/auth.test.ts",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/auth.test.ts tests/pricing.test.ts tests/api.test.ts",
     "db:local": "wrangler d1 migrations apply maharani-mart-local --local --config apps/api/wrangler.toml",
-    "admin:create-local": "node scripts/create-local-admin.mjs"
+    "admin:create-local": "node scripts/create-local-admin.mjs",
+    "test:api": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/api.test.ts",
+    "test:pricing": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/pricing.test.ts",
+    "typecheck:tests": "tsc -p tsconfig.tests.json --noEmit",
+    "check": "npm run typecheck && npm run worker:typecheck && npm run typecheck:tests && npm run lint && npm test && npm run build"
   },
   "dependencies": {
     "next": "^16.5.0",

@@ -1,7 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { FormEvent, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { guestCartStore } from '../../lib/guest-cart';
+import { mergeGuestCart } from '../../lib/merge-cart';
 
 export default function LoginForm() {
   const [error, setError] = useState('');
@@ -24,6 +27,7 @@ export default function LoginForm() {
       });
       const result = await response.json() as { error?: string; user?: { role?: string } };
       if (!response.ok) throw new Error(result.error ?? 'Unable to sign in.');
+      await mergeGuestCart(guestCartStore.read());
       const requested = params.get('next');
       const destination = requested?.startsWith('/') && !requested.startsWith('//') ? requested : result.user?.role === 'admin' ? '/admin' : '/account';
       router.replace(destination);
@@ -40,9 +44,13 @@ export default function LoginForm() {
     <label style={{ display: 'block', marginBottom: 18, fontSize: 13, fontWeight: 600 }}>Password<input name="password" type="password" autoComplete="current-password" required maxLength={128} style={inputStyle} /></label>
     {reason === 'admin-required' && <p role="status" style={{ color: '#9b4d13', fontSize: 13 }}>Sign in with an administrator account to access that page.</p>}
     {reason === 'auth-unavailable' && <p role="status" style={{ color: '#9b4d13', fontSize: 13 }}>Authentication is temporarily unavailable. Start the local API and try again.</p>}
+    {reason === 'sign-in-to-order' && <p role="status" style={{ color: '#1e40af', fontSize: 13 }}>Sign in to place your order. Your cart is saved on this device.</p>}
     {error && <p role="alert" style={{ color: '#ad2d20', fontSize: 13 }}>{error}</p>}
     <button type="submit" disabled={pending} style={{ width: '100%', padding: 12, border: 0, borderRadius: 9, background: 'var(--orange)', color: 'white', fontWeight: 700, cursor: pending ? 'wait' : 'pointer' }}>{pending ? 'Signing in…' : 'Sign in securely'}</button>
-    <p style={{ color: 'var(--muted)', fontSize: 12, lineHeight: 1.6 }}>No OTP. Account access is protected by your password and a secure session.</p>
+    <p style={{ color: 'var(--muted)', fontSize: 12, lineHeight: 1.6 }}>
+      No OTP. Account access is protected by your password and a secure session.
+      New here? <Link href="/register" style={{ fontWeight: 600, color: 'var(--orange-deep)' }}>Create a business account</Link>.
+    </p>
   </form>;
 }
 

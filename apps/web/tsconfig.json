@@ -21,7 +21,16 @@
       {
         "name": "next"
       }
-    ]
+    ],
+    "baseUrl": ".",
+    "paths": {
+      "@shared/*": [
+        "../../packages/shared/src/*"
+      ],
+      "@web/*": [
+        "./*"
+      ]
+    }
   },
   "include": [
     "next-env.d.ts",
