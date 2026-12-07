@@ -10,6 +10,8 @@ import { orderDetail, listCustomerOrders, restoreStock } from '../lib/orders.ts'
 import { parseSettings, saveSettings } from '../lib/settings.ts';
 import { productSchema, categorySchema, brandSchema, stockAdjustmentSchema, orderStatusSchema, bannerSchema, offerSchema, pincodeSchema, businessSettingsSchema, deliverySettingsSchema, orderSettingsSchema } from '../../../../packages/shared/src/schemas.ts';
 import { setAccountStatus } from '../security/auth.ts';
+import { isGayaPincode } from '../lib/delivery-areas.ts';
+import { uploadProductImage, deleteProductImage } from './media-admin.ts';
 import { slugify } from '../http.ts';
 import { ORDER_STATUS_FLOW, type OrderStatus } from '../../../../packages/shared/src/index.ts';
 
@@ -318,6 +320,19 @@ export async function registerAdminRoutes(
     return json({ items: rows.results ?? [], page, pageSize, total: total?.count ?? 0, totalPages: Math.max(1, Math.ceil((total?.count ?? 0) / pageSize)) });
   }
 
+  /* --------------------------- product images -------------------------- */
+  // Upload is reached through the admin router, so requireAdmin() and the
+  // same-origin (CSRF) guard have already run.
+  const imageUploadMatch = /^\/api\/admin\/products\/([^/]+)\/images$/u.exec(path);
+  if (imageUploadMatch && method === 'POST') {
+    return uploadProductImage(env, principal, decodeURIComponent(imageUploadMatch[1]), request);
+  }
+
+  const imageDeleteMatch = /^\/api\/admin\/products\/([^/]+)\/images\/([^/]+)$/u.exec(path);
+  if (imageDeleteMatch && method === 'DELETE') {
+    return deleteProductImage(env, principal, decodeURIComponent(imageDeleteMatch[1]), decodeURIComponent(imageDeleteMatch[2]));
+  }
+
   const inventoryHistoryMatch = /^\/api\/admin\/products\/([^/]+)\/inventory-history$/u.exec(path);
   if (inventoryHistoryMatch && method === 'GET') {
     const rows = await env.DB.prepare(`SELECT delta, quantity_after, reason, note, created_at FROM inventory_movements
@@ -403,6 +418,11 @@ export async function registerAdminRoutes(
       const parsed = pincodeSchema.parse(await parseBody(request));
       if (!parsed.ok) return validationFail(parsed.issues);
       const data = parsed.value;
+      // Hard guard: no pincode outside Gaya can be activated, whatever the UI sends.
+      const area = isGayaPincode(data.pincode);
+      if (!area.ok) {
+        return json({ error: area.reason, fields: { pincode: area.reason } }, 422);
+      }
       await env.DB.prepare(`INSERT INTO pincodes (pincode, area_name, active, delivery_fee_paise, minimum_order_paise, updated_at)
         VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(pincode) DO UPDATE SET area_name = excluded.area_name, active = excluded.active,

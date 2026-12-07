@@ -5,6 +5,7 @@ import * as auth from './security/auth.ts';
 import { listBrands, listCategories, listProductCards, productDetail, searchSuggestions, storefrontSummary } from './routes/catalog.ts';
 import { registerCustomerRoutes } from './routes/customer.ts';
 import { registerAdminRoutes } from './routes/admin.ts';
+import { serveMedia } from './routes/media.ts';
 import { parseSettings } from './lib/settings.ts';
 import { getProductById, toProductCard } from './lib/catalog.ts';
 import type { Schema } from './http.ts';
@@ -36,6 +37,8 @@ export default {
 
       // ---- public catalog ----------------------------------------------
       if (method === 'GET') {
+        const mediaMatch = /^\/api\/media\/(.+)$/u.exec(path);
+        if (mediaMatch) return await serveMedia(request, env, decodeURIComponent(mediaMatch[1]));
         if (path === '/api/categories') return await listCategories(env);
         if (path === '/api/brands') return await listBrands(env);
         if (path === '/api/products') return await listProductCards(env, url);

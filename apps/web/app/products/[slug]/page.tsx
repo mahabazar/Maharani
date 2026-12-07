@@ -5,7 +5,7 @@ import { Icon } from '../../../components/icon';
 import { ProductCard } from '../../../components/product-card';
 import { AddToCart } from '../../../components/add-to-cart';
 import { apiGetSafe } from '../../../lib/api';
-import { money, percentOff, lotSavingPercent } from '../../../lib/format';
+import { mediaUrl, money, percentOff, lotSavingPercent } from '../../../lib/format';
 import type { ProductDetail } from '@shared/index';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     openGraph: {
       title: product.name,
       description,
-      images: product.image ? [{ url: product.image.objectKey }] : undefined,
+      images: product.image ? [{ url: mediaUrl(product.image.objectKey) ?? '' }] : undefined,
     },
   };
 }
@@ -80,7 +80,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           <div className="card" style={{ overflow: 'hidden', aspectRatio: '1 / 1', display: 'grid', placeItems: 'center', background: '#f8f7f5' }}>
             {product.images.length > 0 ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={product.images[0].objectKey} alt={product.images[0].altText || product.name} width={800} height={800} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <img src={mediaUrl(product.images[0].objectKey) ?? ''} alt={product.images[0].altText || product.name} width={800} height={800} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
               <div style={{ color: '#cbd5e1', display: 'grid', placeItems: 'center', gap: 8 }}>
                 <Icon name="package" size={64} />
@@ -93,7 +93,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
               {product.images.slice(1, 6).map((image) => (
                 <div key={image.id} className="card" style={{ overflow: 'hidden', aspectRatio: '1/1' }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={image.objectKey} alt={image.altText || product.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <img src={mediaUrl(image.objectKey) ?? ''} alt={image.altText || product.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 </div>
               ))}
             </div>

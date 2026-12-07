@@ -1,5 +1,11 @@
 export interface Env {
   DB: D1Database;
+  /**
+   * R2 bucket for product images. Optional so the Worker runs (and the whole
+   * app works) before the bucket is created: the media route reports
+   * `media_unconfigured` instead of crashing.
+   */
+  MEDIA?: R2Bucket;
   APP_ENV?: string;
   /** Comma-separated list of first-party origins allowed to mutate state. */
   APP_ORIGIN?: string;

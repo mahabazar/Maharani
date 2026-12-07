@@ -4,7 +4,7 @@ import nextTypescript from 'eslint-config-next/typescript';
 const config = [
   ...nextVitals,
   ...nextTypescript,
-  { ignores: ['**/.next/**', '**/node_modules/**', '**/.wrangler/**'] },
+  { ignores: ['**/.next/**', '**/.open-next/**', '**/node_modules/**', '**/.wrangler/**', '**/.recon/**', '**/backups/**'] },
   { rules: { '@next/next/no-html-link-for-pages': 'off' } },
 ];
 

@@ -71,3 +71,17 @@ export function initials(value: string): string {
 export function pincodeHint(pincode: string): string {
   return /^[1-9][0-9]{5}$/u.test(pincode) ? pincode : '';
 }
+
+/**
+ * Public URL for a stored image object key.
+ *
+ * Object keys are opaque (`products/<id>/<random>.webp`); the Worker serves
+ * them from `/api/media/<key>` after checking the key is registered in D1.
+ * Never renders a bare key as a src — that produced broken images before.
+ */
+export function mediaUrl(objectKey: string | null | undefined): string | null {
+  if (!objectKey) return null;
+  // Already a URL (legacy rows or an external CDN) — leave untouched.
+  if (/^(https?:)?\/\//iu.test(objectKey) || objectKey.startsWith('/')) return objectKey;
+  return `/api/media/${objectKey.split('/').map(encodeURIComponent).join('/')}`;
+}

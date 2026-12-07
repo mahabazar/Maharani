@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Icon } from './icon';
-import { money, percentOff, lotSavingPercent } from '../lib/format';
+import { mediaUrl, money, percentOff, lotSavingPercent } from '../lib/format';
 import type { ProductCard as ProductCardData } from '@shared/index';
 
 /**
@@ -20,7 +20,7 @@ export function ProductCard({ product, priority = false }: { product: ProductCar
         {product.image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={product.image.objectKey}
+            src={mediaUrl(product.image.objectKey) ?? ''}
             alt={product.image.altText || product.name}
             loading={priority ? 'eager' : 'lazy'}
             decoding="async"

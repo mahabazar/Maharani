@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { ProductForm, type ProductFormValues } from '../../../../components/product-form';
 import { apiGetSafe } from '../../../../lib/api';
+import { ProductImages } from '../../../../components/product-images';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,6 +54,12 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
       <p className="text-small text-muted" style={{ margin: 0 }}>Catalogue / Products</p>
       <h1 className="admin-h1">{product.name}</h1>
       <p className="admin-sub">SKU {product.sku} · {product.stock_quantity} pieces in stock</p>
+      <div style={{ display: 'grid', gap: 14 }}>
+        <ProductImages
+          productId={product.id}
+          images={(product.images ?? []).map((image) => ({ id: image.id, objectKey: image.objectKey, altText: image.altText }))}
+        />
+      </div>
       <ProductForm
         initial={initial}
         productId={product.id}

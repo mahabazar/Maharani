@@ -1,14 +1,18 @@
 import { cookies } from 'next/headers';
+import { apiFetch, resolveApi } from './api-origin';
 
 /**
  * Server-only API client.
  *
  * All catalogue/account reads happen during server rendering, so the browser
- * never needs to know the Worker's origin. The Worker stays on the private
- * network (or a Worker service binding) and the web tier proxies mutations
- * through `/api/*` rewrites for cookie-based auth.
+ * never needs to know how the web tier reaches the API. Locally that is an HTTP
+ * origin; on Cloudflare it is the `API` service binding (see lib/api-origin.ts),
+ * which keeps the API Worker off the public internet.
  */
-export const apiOrigin = (process.env.MAHARANI_API_ORIGIN ?? 'http://127.0.0.1:8787').replace(/\/+$/u, '');
+export { resolveApi } from './api-origin';
+
+/** Absolute base URL, or the binding's placeholder origin in production. */
+export const apiOrigin = resolveApi().origin;
 
 export class ApiUnavailableError extends Error {
   constructor(path: string, cause?: unknown) {
@@ -46,7 +50,7 @@ export async function apiGet<T>(path: string, options: { auth?: boolean; revalid
   }
   let response: Response;
   try {
-    response = await fetch(`${apiOrigin}${path}`, {
+    response = await apiFetch(path, {
       headers,
       cache: 'no-store',
       signal: AbortSignal.timeout(8000),

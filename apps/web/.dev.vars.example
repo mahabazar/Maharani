@@ -1,0 +1,5 @@
+# Copy to apps/web/.dev.vars for `opennextjs-cloudflare preview` (git-ignored).
+# Local `next dev` does not need this file — it uses MAHARANI_API_ORIGIN.
+APP_ENV=local
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+MAHARANI_API_ORIGIN=http://127.0.0.1:8787

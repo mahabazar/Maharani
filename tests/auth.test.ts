@@ -201,13 +201,13 @@ test('customer registration never grants an admin role', async () => {
 });
 
 test('server-side admin page authorization fails closed', async () => {
-  const unauthorized = await hasAdminSession('', async () => new Response(null, { status: 401 }), ORIGIN);
+  const unauthorized = await hasAdminSession('', async () => new Response(null, { status: 401 }));
   assert.equal(unauthorized, false);
-  const customer = await hasAdminSession('maharani_session=customer', async () => Response.json({ user: { role: 'customer' } }), ORIGIN);
+  const customer = await hasAdminSession('maharani_session=customer', async () => Response.json({ user: { role: 'customer' } }));
   assert.equal(customer, false);
-  const unavailable = await hasAdminSession('maharani_session=x', async () => { throw new Error('offline'); }, ORIGIN);
+  const unavailable = await hasAdminSession('maharani_session=x', async () => { throw new Error('offline'); });
   assert.equal(unavailable, false);
-  const admin = await hasAdminSession('maharani_session=admin', async () => Response.json({ user: { role: 'admin' } }), ORIGIN);
+  const admin = await hasAdminSession('maharani_session=admin', async () => Response.json({ user: { role: 'admin' } }));
   assert.equal(admin, true);
 });
 

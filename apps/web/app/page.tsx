@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Icon } from '../components/icon';
 import { ProductGrid } from '../components/product-card';
 import { apiGetSafe } from '../lib/api';
+import { mediaUrl } from '../lib/format';
 import { PincodeCheckClient } from '../components/pincode-check';
 import type { CategorySummary, ProductCard as ProductCardData, BrandSummary } from '@shared/index';
 
@@ -85,7 +86,7 @@ export default async function HomePage() {
                 style={{ overflow: 'hidden', position: 'relative', minHeight: 140, display: 'grid', alignItems: 'end' }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={banner.objectKey} alt={banner.title} loading="lazy" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+                <img src={mediaUrl(banner.objectKey) ?? ''} alt={banner.title} loading="lazy" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
                 <span
                   style={{
                     position: 'relative', padding: '14px 16px', color: '#fff', fontWeight: 600, fontSize: 15,

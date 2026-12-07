@@ -1,5 +1,5 @@
-import { cookies } from 'next/headers';
-import { apiOrigin } from '../../../../lib/api';
+import { cookies, headers } from 'next/headers';
+import { apiFetch } from '../../../../lib/api-origin';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,13 +16,19 @@ function csvCell(value: unknown): string {
   return /[",\n]/u.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
+/** Browser origin, re-attached for the Worker's same-origin check. */
+async function requestOrigin(): Promise<string> {
+  const headerList = await headers();
+  return headerList.get('origin') ?? `https://${headerList.get('host') ?? ''}`;
+}
+
 /** Admin CSV export for the full catalogue (paginated server-side). */
 export async function GET() {
   const cookie = (await cookies()).toString();
   const rows: Record<string, unknown>[] = [];
   for (let page = 1; page <= 100; page += 1) {
-    const response = await fetch(`${apiOrigin}/api/admin/products?page=${page}&pageSize=60`, {
-      headers: { cookie },
+    const response = await apiFetch(`/api/admin/products?page=${page}&pageSize=60`, {
+      headers: { cookie, origin: await requestOrigin() },
       cache: 'no-store',
     });
     if (!response.ok) {

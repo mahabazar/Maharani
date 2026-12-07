@@ -1,5 +1,5 @@
-import { cookies } from 'next/headers';
-import { apiOrigin } from '../../../../lib/api';
+import { cookies, headers } from 'next/headers';
+import { apiFetch } from '../../../../lib/api-origin';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +23,12 @@ const rupees = (paise: number) => (paise / 100).toFixed(2);
 export async function GET(request: Request) {
   const days = new URL(request.url).searchParams.get('days') ?? '30';
   const cookie = (await cookies()).toString();
-  const response = await fetch(`${apiOrigin}/api/admin/reports?days=${encodeURIComponent(days)}`, { headers: { cookie }, cache: 'no-store' });
+  const headerList = await headers();
+  const origin = headerList.get('origin') ?? `https://${headerList.get('host') ?? ''}`;
+  const response = await apiFetch(`/api/admin/reports?days=${encodeURIComponent(days)}`, {
+    headers: { cookie, origin },
+    cache: 'no-store',
+  });
   if (!response.ok) return new Response('Could not build the report.', { status: response.status });
   const data = await response.json() as Reports;
 

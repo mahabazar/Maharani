@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { hasAdminSession } from '../../lib/admin-access';
-import { apiOrigin, apiGetSafe } from '../../lib/api';
+import { apiGetSafe } from '../../lib/api';
+import { apiFetch } from '../../lib/api-origin';
 import { AdminNav, AdminSignOut } from '../../components/admin-nav';
 import { Icon } from '../../components/icon';
 
@@ -19,7 +20,9 @@ export const metadata = {
  */
 export default async function AdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const cookieHeader = (await cookies()).toString();
-  const authorized = await hasAdminSession(cookieHeader, (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(4000) }), apiOrigin);
+  // Path-based fetcher: works with the local HTTP origin and the production
+  // service binding without the layout knowing which transport is active.
+  const authorized = await hasAdminSession(cookieHeader, (path, init) => apiFetch(path, init));
   if (!authorized) redirect('/login?reason=admin-required&next=/admin');
 
   const settings = await apiGetSafe<{ business?: { name: string } }>('/api/store/info');

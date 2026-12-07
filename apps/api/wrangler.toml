@@ -12,6 +12,13 @@ database_name = "maharani"
 database_id = "b8ed8b97-c38d-4cce-be8a-710445fbda73"
 migrations_dir = "../../migrations"
 
+# R2 product images. Commented out on purpose: no bucket exists yet, and the
+# Worker handles a missing binding by reporting `media_unconfigured`.
+# Uncomment (and set the bucket name) only after the bucket is created.
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "maharani-media"
+
 [vars]
 APP_ENV = "local"
 APP_ORIGIN = "http://localhost:3000"
