@@ -47,7 +47,6 @@ export function CheckoutForm({ addresses, cart }: { addresses: Address[]; cart: 
   const [checking, setChecking] = useState(false);
   const [pending, setPending] = useState(false);
 
-  const selected = addresses.find((address) => address.id === addressId);
   const blocked = cart.issues.length > 0 || !cart.meetsMinimumOrder || serviceable === false || !addressId;
   const shortfall = useMemo(() => Math.max(0, cart.minimumOrderPaise - cart.totalPaise), [cart.minimumOrderPaise, cart.totalPaise]);
 

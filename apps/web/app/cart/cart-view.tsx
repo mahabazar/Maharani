@@ -126,8 +126,13 @@ export function CartView({ signedIn }: { signedIn: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (signedIn) void loadServerCart();
-    else void loadGuestCart();
+    // Deferred to a macrotask so the first state update lands outside the
+    // effect body (avoids a cascading render on mount).
+    const timer = setTimeout(() => {
+      if (signedIn) void loadServerCart();
+      else void loadGuestCart();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [signedIn, loadServerCart, loadGuestCart]);
 
   async function updateServerLine(productId: string, quantity: number) {

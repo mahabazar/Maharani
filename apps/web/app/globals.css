@@ -348,7 +348,15 @@ table.data tbody tr:hover { background: #fffbf7; }
 
 /* ------------------------------- admin --------------------------------- */
 .admin-shell { min-height: 100vh; background: #f6f7f9; }
-.admin-sidebar { background: var(--navy); color: #cbd5e1; padding: 18px 14px; }
+.admin-sidebar { background: var(--navy); color: #cbd5e1; padding: 14px 12px; }
+@media (max-width: 1023.98px) {
+  /* Compact horizontal rail on phones and tablets: the panel stays usable
+     without a hamburger, and the content keeps the full viewport width. */
+  .admin-sidebar { padding: 12px; }
+  .admin-nav { display: flex; overflow-x: auto; gap: 4px; padding-bottom: 2px; scrollbar-width: thin; }
+  .admin-nav .nav-group { display: none; }
+  .admin-nav a { white-space: nowrap; font-size: 12px; padding: 7px 10px; background: rgb(255 255 255 / .06); }
+}
 .admin-nav { display: grid; gap: 2px; }
 .admin-nav a { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 8px; font-size: 13px; font-weight: 500; color: #cbd5e1; }
 .admin-nav a:hover { background: rgb(255 255 255 / .07); color: #fff; }
@@ -376,7 +384,11 @@ table.data tbody tr:hover { background: #fffbf7; }
 .tab[data-active='true'] { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
 
 @media print {
-  .no-print { display: none !important; }
+  .no-print, .admin-sidebar { display: none !important; }
   body { background: #fff; }
-  .print-sheet { box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+  .admin-shell { display: block !important; padding: 0 !important; }
+  .admin-content { padding: 0 !important; }
+  .print-sheet { box-shadow: none !important; border: 0 !important; padding: 0 !important; max-width: 100% !important; }
+  .print-sheet table.data th, .print-sheet table.data td { border-color: #cbd5e1; }
+  @page { margin: 14mm; }
 }
