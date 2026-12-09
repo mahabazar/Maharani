@@ -26,8 +26,20 @@ export interface ParseFailure {
   issues: Issue[];
 }
 
-/** Internal builder result: value or issue list. */
-export type Built<T> = { ok: true; value: T } | ParseFailure;
+/**
+ * Internal builder result: value or issue list.
+ *
+ * The branches are deliberately symmetric — `value` and `issues` are both
+ * declared on both sides (optional where not applicable). Discriminated-union
+ * narrowing only works when `strictNullChecks`/`strict` is on, and this monorepo
+ * has two tsconfigs with different settings (`apps/api` strict, `apps/web` not).
+ * Symmetric branches let `if (!result.ok) return fail(result.issues)` type-check
+ * under both, and narrowing still yields exactly `T` / `Issue[]` when strict is
+ * on.
+ */
+export type Built<T> =
+  | { ok: true; value: T; issues?: undefined }
+  | { ok: false; issues: Issue[]; value?: undefined };
 
 export interface Field<T> {
   parse(input: unknown, path?: (string | number)[]): Built<T>;
@@ -171,15 +183,15 @@ export function object<S extends ObjectShape>(shape: S): ObjectField<ShapeValue<
     }
     return issues.length > 0 ? { ok: false, issues } : { ok: true, value: output };
   };
-  const base = makeField<ShapeValue<S>>((input, path) => parseShape(input, path, false) as Built<ShapeValue<S>>) as ObjectField<ShapeValue<S>>;
-  base.partial = () => makeField<Partial<ShapeValue<S>>>((input, path) => parseShape(input, path, true) as Built<Partial<ShapeValue<S>>>) as ObjectField<Partial<ShapeValue<S>>>;
+  const base = makeField<ShapeValue<S>>((input, path) => parseShape(input, path, false) as Built<ShapeValue<S>>) as unknown as ObjectField<ShapeValue<S>>;
+  base.partial = () => makeField<Partial<ShapeValue<S>>>((input, path) => parseShape(input, path, true) as Built<Partial<ShapeValue<S>>>) as unknown as ObjectField<Partial<ShapeValue<S>>>;
   base.refine = (check: Refinement<ShapeValue<S>>) => {
     const refined = makeField<ShapeValue<S>>((input, path) => {
       const parsed = base.parse(input, path);
       if (!parsed.ok) return parsed;
       const issues = check(parsed.value);
       return issues.length > 0 ? { ok: false, issues } : parsed;
-    }) as ObjectField<ShapeValue<S>>;
+    }) as unknown as ObjectField<ShapeValue<S>>;
     refined.partial = base.partial;
     refined.refine = base.refine;
     return refined;

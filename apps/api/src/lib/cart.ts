@@ -1,4 +1,5 @@
 import type { Env } from '../types.ts';
+import type { DbStatement } from '../../../../packages/shared/src/db.ts';
 import { nowSeconds, uuid, HttpError } from '../http.ts';
 import { priceCart, type PricingOffer, type PricedProduct, type PurchaseMode } from './pricing.ts';
 import { toProductCard } from './catalog.ts';
@@ -269,7 +270,7 @@ export async function clearCart(env: Env, customerId: string): Promise<void> {
 export async function mergeGuestCart(env: Env, customerId: string, items: { productId: string; quantity: number; purchaseMode: PurchaseMode }[]): Promise<void> {
   const cartId = await ensureCart(env, customerId);
   const now = nowSeconds();
-  const statements: D1PreparedStatement[] = [];
+  const statements: DbStatement[] = [];
   for (const item of items.slice(0, 100)) {
     if (!Number.isInteger(item.quantity) || item.quantity <= 0) continue;
     const mode: PurchaseMode = ['piece', 'box', 'carton'].includes(item.purchaseMode) ? item.purchaseMode : 'piece';

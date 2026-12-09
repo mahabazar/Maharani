@@ -1,17 +1,18 @@
 import type { NextConfig } from 'next';
 
 /**
- * Local development proxies /api/* to the Worker over HTTP. In production the
- * request is handled by app/api/[...path]/route.ts, which forwards through the
- * Cloudflare `API` service binding — see lib/api-origin.ts.
+ * The API is mounted inside this app at app/api/[...path]/route.ts and runs
+ * in-process (see lib/api-runtime.ts), so no rewrite is needed and there is no
+ * developer-machine fallback anywhere in the build.
  *
- * There is no localhost fallback in a production build: a missing API origin
- * fails the build instead of shipping a bundle that calls a developer machine.
+ * MAHARANI_API_ORIGIN is an opt-in escape hatch for running the API on its own
+ * port during development. If it is set outside development it must be https,
+ * so a production build can never be configured to call http:// or localhost.
  */
 const isProduction = process.env.NODE_ENV === 'production';
 const apiOrigin = (process.env.MAHARANI_API_ORIGIN ?? '').trim().replace(/\/+$/u, '');
 
-if (isProduction && apiOrigin && !apiOrigin.startsWith('https://') && !apiOrigin.startsWith('http://127.0.0.1')) {
+if (isProduction && apiOrigin && !apiOrigin.startsWith('https://')) {
   throw new Error(`MAHARANI_API_ORIGIN must be an https:// URL in production (got "${apiOrigin}").`);
 }
 
@@ -19,8 +20,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   images: { formats: ['image/avif', 'image/webp'] },
   async rewrites() {
-    if (isProduction) return [];
-    return [{ source: '/api/:path*', destination: `${apiOrigin || 'http://127.0.0.1:8787'}/api/:path*` }];
+    // Only used when the API is deliberately run out-of-process in development.
+    if (isProduction || !apiOrigin) return [];
+    return [{ source: '/api/:path*', destination: `${apiOrigin}/api/:path*` }];
   },
   async headers() {
     return [

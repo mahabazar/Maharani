@@ -1,4 +1,5 @@
 import type { Env } from '../types.ts';
+import type { DbStatement } from '../../../../packages/shared/src/db.ts';
 import { HttpError, nowSeconds, randomHex, uuid } from '../http.ts';
 import { buildOrderNumber } from './pricing.ts';
 import { deliveryFee, loadActiveOffers, loadProducts, minimumOrder, readCartItems, toPricedProduct } from './cart.ts';
@@ -126,7 +127,7 @@ export async function placeOrder(env: Env, options: CheckoutOptions): Promise<Ch
     pincode: address.pincode,
   });
 
-  const statements: D1PreparedStatement[] = [
+  const statements: DbStatement[] = [
     env.DB.prepare(`INSERT INTO orders (id, order_number, customer_id, address_id, address_snapshot_json, status, payment_method,
         subtotal_paise, discount_paise, delivery_fee_paise, total_paise, created_at, updated_at, idempotency_key, admin_note)
       VALUES (?, ?, ?, ?, ?, 'pending', 'cod', ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -194,7 +195,7 @@ export async function restoreStock(env: Env, orderId: string, actorUserId: strin
   const lines = await env.DB.prepare('SELECT product_id, quantity, carton_units_snapshot FROM order_items WHERE order_id = ?')
     .bind(orderId).all<{ product_id: string | null; quantity: number; carton_units_snapshot: number | null }>();
   const now = nowSeconds();
-  const statements: D1PreparedStatement[] = [];
+  const statements: DbStatement[] = [];
   for (const line of lines.results ?? []) {
     if (!line.product_id) continue;
     const units = line.quantity * (line.carton_units_snapshot ?? 1);
@@ -301,7 +302,7 @@ export async function reorder(env: Env, customerId: string, orderId: string): Pr
     .bind(orderId).all<{ product_id: string | null; quantity: number; carton_units_snapshot: number | null }>();
   const products = await loadProducts(env, (items.results ?? []).map((item) => item.product_id).filter((id): id is string => !!id));
   const now = nowSeconds();
-  const statements: D1PreparedStatement[] = [];
+  const statements: DbStatement[] = [];
   const skipped: string[] = [];
   const cartId = (await env.DB.prepare('SELECT id FROM carts WHERE customer_id = ?').bind(customerId).first<{ id: string }>())?.id;
   const targetCart = cartId ?? uuid();

@@ -1,17 +1,17 @@
 import { cookies } from 'next/headers';
-import { apiFetch, resolveApi } from './api-origin';
+import { apiFetch, resolveApi } from './api-runtime';
 
 /**
  * Server-only API client.
  *
  * All catalogue/account reads happen during server rendering, so the browser
- * never needs to know how the web tier reaches the API. Locally that is an HTTP
- * origin; on Cloudflare it is the `API` service binding (see lib/api-origin.ts),
- * which keeps the API Worker off the public internet.
+ * never needs to know how the web tier reaches the API. On Vercel the API
+ * handler runs in this same process (see lib/api-runtime.ts); setting
+ * MAHARANI_API_ORIGIN switches to an out-of-process HTTP call for development.
  */
-export { resolveApi } from './api-origin';
+export { resolveApi } from './api-runtime';
 
-/** Absolute base URL, or the binding's placeholder origin in production. */
+/** Base URL when running the API over HTTP; empty for the in-process handler. */
 export const apiOrigin = resolveApi().origin;
 
 export class ApiUnavailableError extends Error {

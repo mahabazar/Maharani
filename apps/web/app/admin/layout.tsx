@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { hasAdminSession } from '../../lib/admin-access';
 import { apiGetSafe } from '../../lib/api';
-import { apiFetch } from '../../lib/api-origin';
+import { apiFetch } from '../../lib/api-runtime';
 import { AdminNav, AdminSignOut } from '../../components/admin-nav';
 import { Icon } from '../../components/icon';
 

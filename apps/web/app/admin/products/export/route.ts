@@ -1,5 +1,5 @@
 import { cookies, headers } from 'next/headers';
-import { apiFetch } from '../../../../lib/api-origin';
+import { apiFetch } from '../../../../lib/api-runtime';
 
 export const dynamic = 'force-dynamic';
 

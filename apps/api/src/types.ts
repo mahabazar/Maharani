@@ -1,11 +1,46 @@
+import type { Db } from '../../../packages/shared/src/db.ts';
+
+/**
+ * The slice of an S3/R2-style object store the media routes use.
+ *
+ * Declared structurally instead of importing `R2Bucket` so this file compiles
+ * without `@cloudflare/workers-types`. The existing Cloudflare R2 binding still
+ * satisfies it, as does the object-storage driver added in Phase 3.
+ */
+export interface MediaBucket {
+  get(key: string): Promise<{
+    body: ReadableStream;
+    size: number;
+    httpEtag: string;
+    httpMetadata?: { contentType?: string };
+  } | null>;
+  put(
+    key: string,
+    value: Uint8Array,
+    options?: {
+      httpMetadata?: { contentType?: string; cacheControl?: string };
+      customMetadata?: Record<string, string>;
+    },
+  ): Promise<unknown>;
+  delete(key: string): Promise<void>;
+}
+
+/**
+ * Runtime-neutral environment contract.
+ *
+ * `Db` is the portable SQLite interface from packages/shared/src/db.ts. Turso,
+ * local SQLite and (still) D1's binding all satisfy it, so no call site below
+ * this file knows or cares which backend it is talking to.
+ */
 export interface Env {
-  DB: D1Database;
+  DB: Db;
   /**
-   * R2 bucket for product images. Optional so the Worker runs (and the whole
-   * app works) before the bucket is created: the media route reports
-   * `media_unconfigured` instead of crashing.
+   * Object storage for product images. Optional so the app runs (and works)
+   * before storage is configured: the media route reports `media_unconfigured`
+   * instead of crashing. The R2 binding shape is retained for Phase 1 only;
+   * Phase 3 replaces this with the Cloudinary-backed driver.
    */
-  MEDIA?: R2Bucket;
+  MEDIA?: MediaBucket;
   APP_ENV?: string;
   /** Comma-separated list of first-party origins allowed to mutate state. */
   APP_ORIGIN?: string;

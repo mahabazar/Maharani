@@ -1,19 +1,21 @@
 /**
- * Browser-facing proxy from the storefront to the `maharani` API Worker.
+ * Mount point for the Maharani API inside Next.js.
  *
- * Why this exists (instead of Next.js `rewrites`):
- *   • In production the API Worker has no public URL — it is reachable only
- *     through the `API` service binding. A rewrite can only target a URL,
- *     so the proxy has to be code that runs inside the web Worker.
- *   • Cookies stay first-party: the browser only ever talks to the site's own
- *     /api/* path, so session cookies are HttpOnly, SameSite=Lax and never
- *     exposed cross-site.
+ * On Cloudflare this file proxied to a separate API Worker. On Vercel the API
+ * handler runs in this same process (see lib/api-runtime.ts), so this route is a
+ * thin adapter: it converts a Next.js route handler call into a plain `Request`,
+ * hands it to the existing `apps/api` handler, and returns the `Response`.
  *
- * Locally, `next.config.ts` still installs an equivalent rewrite, so `next dev`
- * behaves the same without spinning up the adapter. This handler is a no-op
- * there because the rewrite matches first.
+ * Why the handler is mounted here rather than at `/api/*` in the API app:
+ *   • the storefront already calls relative `/api/...` URLs, so every existing
+ *     fetch and the whole same-origin CSRF model keep working unchanged;
+ *   • cookies stay first-party and HttpOnly, never cross-site.
+ *
+ * Fixed: this route is deliberately disabled during `next build` prerendering by
+ * being `force-dynamic` — it must never run at build time, where TURSO_* secrets
+ * may be absent and a database must not be contacted.
  */
-import { apiFetch } from '../../../lib/api-origin';
+import { apiFetch } from '../../../lib/api-runtime';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -24,7 +26,7 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   'te', 'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length',
 ]);
 
-/** The Worker already sets its own cookies/CORS; drop the ones fetch adds. */
+/** `fetch`/undici adds its own framing headers; the response carries its own. */
 const STRIPPED_RESPONSE_HEADERS = new Set([
   'content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive',
 ]);
@@ -38,8 +40,8 @@ async function proxy(request: Request, context: { params: Promise<{ path?: strin
   request.headers.forEach((value, key) => {
     if (!STRIPPED_REQUEST_HEADERS.has(key.toLowerCase())) headers.set(key, value);
   });
-  // Service bindings drop the browser's Origin; re-attach it so the API's
-  // same-origin/CSRF guard sees the real site origin rather than failing closed.
+  // The API's CSRF guard compares Origin against the request. Behind a proxy the
+  // Origin can be dropped, so re-attach it from the incoming request.
   if (!headers.has('origin')) headers.set('origin', incoming.origin);
 
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
@@ -49,9 +51,10 @@ async function proxy(request: Request, context: { params: Promise<{ path?: strin
       method: request.method,
       headers,
       body: hasBody ? await request.arrayBuffer() : undefined,
-      redirect: 'manual',
     });
-  } catch {
+  } catch (error) {
+    // Never leak database errors or connection strings to the browser.
+    console.error('[api] request failed', request.method, target, error instanceof Error ? error.message : 'unknown error');
     return Response.json({ error: 'The shop is temporarily unavailable. Please try again.' }, { status: 503 });
   }
 
@@ -62,7 +65,6 @@ async function proxy(request: Request, context: { params: Promise<{ path?: strin
   // API responses are per-session and must never be cached by a CDN.
   outHeaders.set('cache-control', 'no-store');
 
-  // 304/204 must not carry a body.
   if (response.status === 204 || response.status === 304) {
     return new Response(null, { status: response.status, headers: outHeaders });
   }

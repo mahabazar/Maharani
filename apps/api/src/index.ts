@@ -1,4 +1,5 @@
 import type { Env } from './types.ts';
+import type { ApiHandler } from '../../../packages/shared/src/api-app.ts';
 import { fail, json, HttpError, readJson, readPagination, sameOrigin } from './http.ts';
 import { requireAdmin, requireCustomer, requirePrincipal, guardMutation } from './security/auth.ts';
 import * as auth from './security/auth.ts';
@@ -93,6 +94,6 @@ export default {
       return fail('Something went wrong. Please try again.', 500);
     }
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ApiHandler<Env>;
 
 export { body, requireCustomer, requireAdmin, requirePrincipal, sameOrigin, readPagination };
