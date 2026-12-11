@@ -1,0 +1,20 @@
+# Deployed from the repository root: there is no apps/web/package.json, so
+# `npm ci` must run here and `.next` is produced by `next build apps/web`.
+# Everything below is build output, local state, or a backup — never deployed.
+node_modules/
+apps/web/.next/
+.open-next/
+apps/web/.open-next/
+.next/
+.data/
+.recon/
+backups/
+coverage/
+*.sqlite
+*.sqlite-journal
+*.db
+*.log
+.env
+.env.local
+.env.*.local
+.DS_Store

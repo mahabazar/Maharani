@@ -126,6 +126,18 @@ if (existsSync('.env.example')) {
   record(filled.length === 0, '.env.example contains no real values', filled.join(' | '));
 }
 
+/* 4c. Deploy payload hygiene ---------------------------------------------- */
+// The repository root is the Vercel deploy root, so local state must be excluded
+// or it is uploaded with every deployment.
+if (existsSync('.vercelignore')) {
+  const ignore = readFileSync('.vercelignore', 'utf8');
+  const missing = ['node_modules/', 'apps/web/.next/', '.data/', '.recon/', 'backups/', '*.sqlite']
+    .filter((entry) => !ignore.split('\n').map((line) => line.trim()).includes(entry));
+  record(missing.length === 0, '.vercelignore excludes build output, local state and backups', missing.join(', '));
+} else {
+  record(false, '.vercelignore exists', 'missing');
+}
+
 /* 5. Gaya-only delivery + COD-only invariants ---------------------------- */
 const orders = readFileSync('apps/api/src/lib/orders.ts', 'utf8');
 record(/payment_method,\s*[^)]*VALUES \([\s\S]*?'cod'/u.test(orders) || /'pending', 'cod'/u.test(orders), "orders are written with payment_method 'cod'");
