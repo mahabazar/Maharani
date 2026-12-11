@@ -1,18 +1,32 @@
 /**
- * Admin product-image upload / delete.
+ * Admin image upload / delete.
  *
- * Security posture:
- *   • admin role already enforced by the router before this file runs;
- *   • same-origin (CSRF) check already enforced by guardMutation;
- *   • bytes are validated by signature, never by filename or browser MIME;
- *   • keys are generated server-side, so a client can never choose a path;
- *   • max 5 images per product and 2 MB per file.
+ * Storage: Cloudinary (signed upload, server-side). Metadata: Turso.
+ * The two are kept consistent explicitly:
+ *
+ *   1. product/count checks run first, so a rejected upload never touches storage;
+ *   2. bytes are validated by signature *before* upload;
+ *   3. on upload, Turso is written first and Cloudinary's asset is destroyed if
+ *      that write fails — so a crash can leave a stray object but never a row
+ *      pointing at nothing;
+ *   4. on delete, the row is removed first and the asset deletion is attempted
+ *      after; a leftover asset is unreachable because nothing references it.
+ *
+ * Security posture (unchanged from the R2 implementation):
+ *   • admin role enforced by the router before this file runs;
+ *   • same-origin (CSRF) check enforced by guardMutation;
+ *   • bytes validated by signature, never by filename or browser MIME;
+ *   • public ids generated server-side, so a client cannot choose a path;
+ *   • max 5 images per product, 2 MB per file.
  */
 import type { Env } from '../types.ts';
 import { fail, json, nowSeconds, uuid, HttpError } from '../http.ts';
 import { writeAuditLog } from '../lib/audit.ts';
 import type { Principal } from '../security/sessions.ts';
-import { detectImage, MAX_IMAGE_BYTES, objectKeyFor } from '../lib/media.ts';
+import { detectImage, MAX_IMAGE_BYTES } from '../lib/media.ts';
+import {
+  cloudinaryConfig, deliveryUrl, uploadImage, CloudinaryError, scrub,
+} from '../lib/cloudinary.ts';
 
 const MAX_IMAGES_PER_PRODUCT = 5;
 
@@ -21,10 +35,28 @@ function randomHex(length: number): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, length);
 }
 
+/** Cloudinary asset deletion. Best-effort: a failure must not roll back a row. */
+async function destroyAsset(config: { cloudName: string; apiKey: string; apiSecret: string }, publicId: string): Promise<void> {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const params = { public_id: publicId, timestamp, invalidate: 'true' };
+  const { signParams } = await import('../lib/cloudinary.ts');
+  const signature = await signParams(params, config.apiSecret);
+  const body = new URLSearchParams({ ...params, api_key: config.apiKey, signature });
+  try {
+    await fetch(`https://api.cloudinary.com/v1_1/${config.cloudName}/image/destroy`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+  } catch {
+    // Swallowed on purpose: see the ordering note at the top of this file.
+  }
+}
+
 /** POST /api/admin/products/:id/images — multipart form with a `file` field. */
 export async function uploadProductImage(env: Env, principal: Principal, productId: string, request: Request): Promise<Response> {
-  const bucket = env.MEDIA;
-  if (!bucket) {
+  const config = cloudinaryConfig(env);
+  if (!config) {
     return json({ error: 'Image storage is not configured yet.', code: 'media_unconfigured' }, 503);
   }
 
@@ -62,34 +94,65 @@ export async function uploadProductImage(env: Env, principal: Principal, product
     return fail('Only JPEG, PNG, WebP or AVIF images are accepted.', 422, { file: 'Unsupported image format.' });
   }
 
-  const key = objectKeyFor(productId, detected.extension, randomHex(24));
-  await bucket.put(key, bytes, {
-    httpMetadata: { contentType: detected.contentType, cacheControl: 'public, max-age=31536000, immutable' },
-    customMetadata: { productId, uploadedBy: principal.id },
-  });
+  const altText = String(form.get('altText') ?? '').slice(0, 200);
+  const random = randomHex(24);
+
+  let uploaded;
+  try {
+    uploaded = await uploadImage(config, {
+      bytes,
+      contentType: detected.contentType,
+      folder: 'products',
+      entityId: productId,
+      randomHex: random,
+      extension: detected.extension,
+    });
+  } catch (error) {
+    if (error instanceof CloudinaryError) {
+      // `scrub` has already removed URLs/credentials from the message.
+      return fail(`Image upload failed: ${scrub(error.message)}`, error.status === 422 ? 422 : 502, { file: 'Please try a different image.' });
+    }
+    return fail('Image upload failed. Please try again.', 502, { file: 'Upload failed.' });
+  }
 
   const now = nowSeconds();
   const id = uuid();
   try {
     await env.DB.batch([
-      env.DB.prepare(`INSERT INTO product_images (id, product_id, object_key, content_type, byte_size, alt_text, sort_order, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(id, productId, key, detected.contentType, bytes.byteLength, String(form.get('altText') ?? '').slice(0, 200), count?.count ?? 0, now),
-      env.DB.prepare('INSERT INTO catalog_media (id, object_key, content_type, byte_size, created_at) VALUES (?, ?, ?, ?, ?)')
-        .bind(uuid(), key, detected.contentType, bytes.byteLength, now),
+      env.DB.prepare(`INSERT INTO product_images
+          (id, product_id, object_key, content_type, byte_size, alt_text, sort_order, created_at,
+           provider, public_id, secure_url, width, height, format)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'cloudinary', ?, ?, ?, ?, ?)`)
+        .bind(id, productId, uploaded.publicId, detected.contentType, uploaded.bytes, altText, count?.count ?? 0, now,
+          uploaded.publicId, uploaded.secureUrl, uploaded.width, uploaded.height, uploaded.format),
+      env.DB.prepare(`INSERT INTO catalog_media
+          (id, object_key, content_type, byte_size, created_at, provider, public_id, secure_url, width, height, format, alt_text)
+        VALUES (?, ?, ?, ?, ?, 'cloudinary', ?, ?, ?, ?, ?, ?)`)
+        .bind(uuid(), uploaded.publicId, detected.contentType, uploaded.bytes, now,
+          uploaded.publicId, uploaded.secureUrl, uploaded.width, uploaded.height, uploaded.format, altText),
     ]);
   } catch (error) {
-    // Never leave an orphaned object behind if metadata could not be stored.
-    await bucket.delete(key).catch(() => undefined);
+    // The row is what makes the asset reachable; without it, remove the asset.
+    await destroyAsset(config, uploaded.publicId);
     throw error;
   }
 
   await writeAuditLog(env, {
     actorUserId: principal.id, action: 'product.image_uploaded', entityType: 'product', entityId: productId,
-    metadata: { key, bytes: bytes.byteLength, contentType: detected.contentType },
+    // public id and sizes only — no URLs, no credentials.
+    metadata: { publicId: uploaded.publicId, bytes: uploaded.bytes, contentType: detected.contentType },
   });
 
-  return json({ id, objectKey: key, contentType: detected.contentType, byteSize: bytes.byteLength, url: `/api/media/${key}` }, 201);
+  return json({
+    id,
+    publicId: uploaded.publicId,
+    url: uploaded.secureUrl,
+    width: uploaded.width,
+    height: uploaded.height,
+    format: uploaded.format,
+    contentType: detected.contentType,
+    byteSize: uploaded.bytes,
+  }, 201);
 }
 
 /** DELETE /api/admin/products/:id/images/:imageId */
@@ -102,13 +165,24 @@ export async function deleteProductImage(env: Env, principal: Principal, product
     env.DB.prepare('DELETE FROM product_images WHERE id = ?').bind(imageId),
     env.DB.prepare('DELETE FROM catalog_media WHERE object_key = ?').bind(image.object_key),
   ]);
-  // Object removal is best-effort: a leftover object is unreachable because the
-  // media route only serves registered keys. Documented in docs/cloudflare-deploy.md.
-  if (env.MEDIA) await env.MEDIA.delete(image.object_key).catch(() => undefined);
+
+  // Best-effort and *after* the row is gone. A leftover asset is unreachable:
+  // nothing in the database references it any more.
+  const config = cloudinaryConfig(env);
+  if (config) await destroyAsset(config, image.object_key);
 
   await writeAuditLog(env, {
     actorUserId: principal.id, action: 'product.image_deleted', entityType: 'product', entityId: productId,
-    metadata: { key: image.object_key },
+    metadata: { publicId: image.object_key },
   });
   return json({ ok: true });
+}
+
+/** Helper for the catalogue layer: preview URLs from stored metadata. */
+export function imagePreviewUrl(cloudName: string, publicId: string, width = 400): string | null {
+  try {
+    return deliveryUrl(cloudName, publicId, { width });
+  } catch {
+    return null;
+  }
 }

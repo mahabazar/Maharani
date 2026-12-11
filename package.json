@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "worker:dev": "wrangler dev --config apps/api/wrangler.toml",
     "worker:typecheck": "tsc -p apps/api/tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/auth.test.ts tests/pricing.test.ts tests/api.test.ts tests/media.test.ts tests/portable-db.test.ts tests/nested-mount.test.ts",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/auth.test.ts tests/pricing.test.ts tests/api.test.ts tests/media.test.ts tests/portable-db.test.ts tests/cloudinary.test.ts tests/nested-mount.test.ts",
     "db:local": "wrangler d1 migrations apply maharani-mart-local --local --config apps/api/wrangler.toml",
     "admin:create-local": "node scripts/create-local-admin.mjs",
     "test:api": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/api.test.ts",

@@ -152,10 +152,20 @@ export async function getProductById(env: Env, id: string) {
 }
 
 export async function productImages(env: Env, productId: string) {
-  const rows = await env.DB.prepare('SELECT id, object_key, alt_text FROM product_images WHERE product_id = ? ORDER BY sort_order, created_at')
+  // `secure_url` is stored at upload time (migration 0004), so rendering never
+  // has to build a CDN URL or reach a third party at request time.
+  const rows = await env.DB.prepare(`SELECT id, object_key, alt_text, secure_url, width, height
+      FROM product_images WHERE product_id = ? ORDER BY sort_order, created_at`)
     .bind(productId)
-    .all<{ id: string; object_key: string; alt_text: string }>();
-  return (rows.results ?? []).map((row) => ({ id: row.id, objectKey: row.object_key, altText: row.alt_text }));
+    .all<{ id: string; object_key: string; alt_text: string; secure_url: string | null; width: number | null; height: number | null }>();
+  return (rows.results ?? []).map((row) => ({
+    id: row.id,
+    objectKey: row.object_key,
+    altText: row.alt_text,
+    url: row.secure_url,
+    width: row.width,
+    height: row.height,
+  }));
 }
 
 export async function relatedProducts(env: Env, row: ProductRow, limit = 6) {

@@ -81,10 +81,14 @@ export function getDb(): Db {
 export function getEnv(): Env {
   return {
     DB: getDb(),
-    // Image storage is wired in Phase 3 (Cloudinary). Until then the media
-    // routes report `media_unconfigured`, which is the behaviour they already
-    // have when the R2 binding is absent.
+    // R2 is no longer used; images go to Cloudinary. Kept undefined so the old
+    // binding path cannot be reached by accident.
     MEDIA: undefined,
+    // Server-only credentials. Read here, passed to the API in-process, and
+    // never returned to the browser or serialised into a page.
+    CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,
+    CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
+    CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
     APP_ENV: process.env.APP_ENV ?? (process.env.NODE_ENV === 'production' ? 'production' : 'local'),
     APP_ORIGIN: process.env.APP_ORIGIN,
     RESEND_API_KEY: process.env.RESEND_API_KEY,

@@ -41,6 +41,15 @@ export interface Env {
    * Phase 3 replaces this with the Cloudinary-backed driver.
    */
   MEDIA?: MediaBucket;
+  /**
+   * Cloudinary credentials. Server-only: read from `process.env` inside the API
+   * runtime and never serialised into a response, a page prop or a client
+   * component. When any of the three is absent the media routes answer
+   * `media_unconfigured` instead of failing at startup.
+   */
+  CLOUDINARY_CLOUD_NAME?: string;
+  CLOUDINARY_API_KEY?: string;
+  CLOUDINARY_API_SECRET?: string;
   APP_ENV?: string;
   /** Comma-separated list of first-party origins allowed to mutate state. */
   APP_ORIGIN?: string;

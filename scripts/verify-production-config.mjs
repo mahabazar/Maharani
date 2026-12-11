@@ -75,6 +75,57 @@ const git = spawnSync('git', ['ls-files'], { encoding: 'utf8' });
 const tracked = (git.stdout ?? '').split('\n').filter(Boolean);
 record(!tracked.some((file) => /(^|\/)\.env($|\.)(?!example)/u.test(file) || /(^|\/)\.dev\.vars($|\.)(?!example)/u.test(file)), 'no .env / .dev.vars files are tracked');
 
+/* 4b. Secret boundaries -------------------------------------------------- */
+const SECRET_ENV = ['TURSO_AUTH_TOKEN', 'CLOUDINARY_API_SECRET', 'CLOUDINARY_API_KEY', 'RESEND_API_KEY'];
+
+// A NEXT_PUBLIC_ prefix inlines a value into the browser bundle. This is the
+// one mistake that would leak a credential, so it is checked by name.
+for (const name of SECRET_ENV) {
+  record(!process.env[`NEXT_PUBLIC_${name}`], `secret ${name} is not browser-exposed (no NEXT_PUBLIC_ prefix)`);
+}
+
+// Credentials may only be read by server-side modules.
+// Only the modules that *read and use* the credentials may name them; CLI
+// scripts and the adapter may reference the variable names in messages.
+const ALLOWED_SECRET_FILES = [
+  join('apps', 'web', 'lib', 'api-runtime.ts'),
+  join('apps', 'api', 'src', 'lib', 'cloudinary.ts'),
+  join('apps', 'api', 'src', 'types.ts'),
+  join('packages', 'shared', 'src', 'turso-db.ts'),
+  join('packages', 'shared', 'src', 'api-app.ts'),
+];
+const isOperationalScript = (file) => file.startsWith(join('.', 'scripts')) || file.startsWith('scripts');
+const secretFiles = walk('.').filter((file) => {
+  if (file.includes('tests/') || file.endsWith('.md') || file.endsWith('.env.example')) return false;
+  if (isOperationalScript(file)) return false; // local CLI tools never ship to the browser
+  if (ALLOWED_SECRET_FILES.some((allowed) => file.endsWith(allowed))) return false;
+  return /CLOUDINARY_API_SECRET|CLOUDINARY_API_KEY|TURSO_AUTH_TOKEN/u.test(readFileSync(file, 'utf8'));
+});
+record(secretFiles.length === 0, 'credentials referenced only in server-only modules', secretFiles.map((file) => relative('.', file)).join(', '));
+
+// 'use client' files must not import the server runtime or the adapters.
+const clientLeaks = [];
+for (const file of walk('.')) {
+  if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;
+  const text = readFileSync(file, 'utf8');
+  if (!/^['"]use client['"]/mu.test(text)) continue;
+  if (/api-runtime|lib\/cloudinary|turso-db|sqlite-db/u.test(text)) clientLeaks.push(relative('.', file));
+}
+record(clientLeaks.length === 0, 'no client component imports a server-only module', clientLeaks.join(', '));
+
+// The public env example must never contain a value, only empty placeholders.
+if (existsSync('.env.example')) {
+  const example = readFileSync('.env.example', 'utf8');
+  // Non-secret configuration (APP_ENV=local) is fine; a *credential* with a
+  // value in the example file is a leak.
+  const CREDENTIAL = /^(TURSO_AUTH_TOKEN|TURSO_DATABASE_URL|CLOUDINARY_[A-Z_]+|RESEND_API_KEY|MAIL_FROM)=/u;
+  const filled = example
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => CREDENTIAL.test(line) && !/=$/u.test(line));
+  record(filled.length === 0, '.env.example contains no real values', filled.join(' | '));
+}
+
 /* 5. Gaya-only delivery + COD-only invariants ---------------------------- */
 const orders = readFileSync('apps/api/src/lib/orders.ts', 'utf8');
 record(/payment_method,\s*[^)]*VALUES \([\s\S]*?'cod'/u.test(orders) || /'pending', 'cod'/u.test(orders), "orders are written with payment_method 'cod'");
