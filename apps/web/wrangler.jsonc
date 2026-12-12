@@ -1,0 +1,40 @@
+/**
+ * Cloudflare Worker definition for the STOREFRONT ONLY.
+ *
+ *   name = "maharani-web"
+ *
+ * The existing API Worker (`maharani`) is defined separately in
+ * apps/api/wrangler.toml and is NEVER deployed or modified by this config.
+ *
+ * API access uses a service binding, so the API Worker needs no public URL and
+ * storefront requests never leave Cloudflare's network.
+ *
+ * Deploy only through `npm run cf:deploy:web`, which asserts the name above and
+ * requires an explicit --approve flag.
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "maharani-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-06",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "API",
+      "service": "maharani"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "APP_ENV": "production",
+    "NEXT_PUBLIC_SITE_URL": "https://maharani-web.workers.dev"
+  }
+}

@@ -2,9 +2,37 @@
 
 Maharani Mart is a mobile-first B2B wholesale storefront and admin platform for retailers in configured delivery areas of Gaya, Bihar. COD only; no OTP, WhatsApp ordering, demo catalog data, or paid integrations are part of the foundation.
 
-## Phase 1 status
 
-The repository foundation includes a Next.js/TypeScript/Tailwind web app, an independent Cloudflare Worker API skeleton, D1 migration infrastructure, and setup documentation. No Cloudflare account resources are provisioned by these local files.
+## Production / Cloudflare (prepared, not deployed)
+
+The storefront is packaged for a separate `maharani-web` Worker via the OpenNext
+adapter and talks to the existing `maharani` API Worker through a private service
+binding (the API has no public URL). Read `docs/cloudflare-deploy.md` before anything
+else; `docs/deploy-steps-mobile.md` is the same flow as a phone checklist.
+
+```bash
+npm run check:prod        # 19 configuration + security invariants
+npm run cf:build          # next build + OpenNext + wrangler dry run (uploads nothing)
+npm run cf:deploy:web     # guarded publish of maharani-web only
+```
+
+Key guarantees built into the tooling:
+
+* the deploy script refuses any Worker name other than `maharani-web`, refuses a D1
+  binding in the web config, and requires the `API` service binding;
+* there is no localhost fallback in a production build;
+* `scripts/d1-reconcile.mjs` proves the live schema matches the repo before anything
+  touches migrations, and `scripts/baseline-migrations.mjs` writes history rows only
+  (never DDL) after a backup exists;
+* R2 is integrated but the bucket is not created; uploads report `media_unconfigured`
+  instead of failing silently.
+
+## Status
+
+Phase 2 of Maharani Mart is functionally complete locally: storefront, customer
+accounts, wholesale catalog/pricing, cart and COD checkout, and the full admin panel.
+Phase H (Cloudflare preparation) is complete **in code only** — no resource is created,
+no setting is changed and nothing is deployed. See the Cloudflare section above.
 
 ## Requirements
 

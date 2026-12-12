@@ -1,0 +1,5 @@
+# API Worker local secrets for `wrangler dev` (never commit the real file).
+# Not needed for the current features: session tokens are stored in D1, so
+# there is no signing secret. Reserved for optional transactional email.
+# RESEND_API_KEY=
+# MAIL_FROM=

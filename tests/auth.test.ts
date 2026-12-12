@@ -1,156 +1,222 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../apps/api/src/index.ts';
-import { hashPassword } from '../apps/api/src/security/password.ts';
+import { hashPassword, verifyPassword } from '../apps/api/src/security/password.ts';
 import { createSession, getPrincipal, SESSION_COOKIE, SESSION_TTL_SECONDS } from '../apps/api/src/security/sessions.ts';
 import { hasAdminSession } from '../apps/web/lib/admin-access.ts';
+import { SqliteD1 } from './support/sqlite-d1.ts';
 
-interface User { id: string; email: string; password_hash: string; status: string; role: 'admin' | 'customer' }
-interface Session { id: string; token_hash: string; user_id: string; created_at: number; expires_at: number; last_seen_at: number }
+const ORIGIN = 'https://mart.example.test';
 
-class MemoryD1 {
-  users = new Map<string, User>();
-  sessions = new Map<string, Session>();
-  attempts = new Map<string, { count: number; started: number }>();
-
-  prepare(sql: string) {
-    let values: unknown[] = [];
-    const statement = {
-      bind: (...bound: unknown[]) => { values = bound; return statement; },
-      first: async <T>() => this.first<T>(sql, values),
-      run: async () => this.run(sql, values),
-    };
-    return statement;
-  }
-
-  private async first<T>(sql: string, values: unknown[]): Promise<T | null> {
-    if (sql.includes('FROM auth_attempts WHERE key_hash')) {
-      const bucket = this.attempts.get(String(values[0]));
-      return (bucket ? { attempts: bucket.count } : null) as T | null;
-    }
-    if (sql.includes('SELECT u.id, u.password_hash')) {
-      const email = String(values[0]).toLowerCase();
-      const user = [...this.users.values()].find((candidate) => candidate.email.toLowerCase() === email && candidate.status === 'active');
-      return (user ? { id: user.id, password_hash: user.password_hash, is_admin: user.role === 'admin' ? 1 : 0 } : null) as T | null;
-    }
-    if (sql.includes('FROM sessions s JOIN users u')) {
-      const [tokenHash, now] = values as [string, number];
-      const session = [...this.sessions.values()].find((candidate) => candidate.token_hash === tokenHash && candidate.expires_at > now);
-      const user = session ? this.users.get(session.user_id) : undefined;
-      if (!session || !user || user.status !== 'active') return null;
-      return { session_id: session.id, expires_at: session.expires_at, id: user.id, email: user.email, admin_role: user.role === 'admin' ? 'admin' : null, is_customer: user.role === 'customer' ? 1 : 0 } as T;
-    }
-    return null;
-  }
-
-  private async run(sql: string, values: unknown[]) {
-    if (sql.includes('INSERT INTO auth_attempts')) {
-      const [key, now] = values as [string, number, number, number, number];
-      const current = this.attempts.get(key);
-      this.attempts.set(key, !current || current.started <= Number(values[3]) ? { count: 1, started: now } : { count: current.count + 1, started: current.started });
-    } else if (sql.includes('INSERT INTO sessions')) {
-      const [id, token_hash, user_id, created_at, expires_at, last_seen_at] = values as [string, string, string, number, number, number];
-      this.sessions.set(id, { id, token_hash, user_id, created_at, expires_at, last_seen_at });
-    } else if (sql.includes('DELETE FROM sessions')) {
-      const hash = String(values[0]);
-      for (const [id, session] of this.sessions) if (session.token_hash === hash) this.sessions.delete(id);
-    } else if (sql.includes('DELETE FROM auth_attempts')) {
-      this.attempts.delete(String(values[0]));
-    }
-    return { success: true };
-  }
+/** Boots an isolated in-memory D1 with the real, ordered migrations applied. */
+function makeEnv() {
+  const db = SqliteD1.migrated();
+  const env = { DB: db as unknown, APP_ENV: 'production', APP_ORIGIN: ORIGIN };
+  const request = (path: string, init: RequestInit = {}) =>
+    worker.fetch(new Request(`${ORIGIN}${path}`, init), env as never);
+  return { db, env, request };
 }
 
-const now = Date.now();
-const fixture = { id: 'user-a', email: 'owner@example.test', password_hash: '', status: 'active', role: 'admin' as const };
-const customerFixture = { id: 'user-c', email: 'shop@example.test', password_hash: '', status: 'active', role: 'customer' as const };
-const makeEnv = (db: MemoryD1) => ({ DB: db as unknown as D1Database, APP_ENV: 'local', APP_ORIGIN: 'https://mart.example.test' });
-const makeRequest = (path: string, init: RequestInit = {}) => new Request(`https://mart.example.test${path}`, init);
+const adminId = 'user-admin';
+const customerId = 'user-customer';
+const adminEmail = 'owner@example.test';
+const adminPassword = 'LocalAdmin!Password2026';
+const customerPassword = 'LocalCustomer!Pass2026';
 
-let adminHash: string;
-let customerHash: string;
-let db: MemoryD1;
-let env: ReturnType<typeof makeEnv>;
+let db: SqliteD1;
+let env: ReturnType<typeof makeEnv>['env'];
+let request: ReturnType<typeof makeEnv>['request'];
 
-test('authentication fixture setup', async () => {
-  adminHash = await hashPassword('LocalAdmin!Password2026');
-  customerHash = await hashPassword('LocalCustomer!Pass2026');
-  db = new MemoryD1();
-  db.users.set(fixture.id, { ...fixture, password_hash: adminHash });
-  db.users.set(customerFixture.id, { ...customerFixture, password_hash: customerHash });
-  env = makeEnv(db);
+test('authentication fixture setup uses the real migration schema', async () => {
+  const harness = makeEnv();
+  db = harness.db;
+  env = harness.env;
+  request = harness.request;
+  const now = Math.floor(Date.now() / 1000);
+  const adminHash = await hashPassword(adminPassword);
+  const customerHash = await hashPassword(customerPassword);
+  db.exec(`INSERT INTO users (id, email, password_hash, status, created_at, updated_at)
+    VALUES ('${adminId}', '${adminEmail}', '${adminHash}', 'active', ${now}, ${now}),
+           ('${customerId}', 'shop@example.test', '${customerHash}', 'active', ${now}, ${now})`);
+  db.exec(`INSERT INTO admin_users (user_id, role, created_at) VALUES ('${adminId}', 'admin', ${now})`);
+  db.exec(`INSERT INTO customers (user_id, business_name, contact_name, phone, created_at, updated_at)
+    VALUES ('${customerId}', 'Shop', 'Ramesh', '9876543210', ${now}, ${now})`);
 });
 
-test('login accepts valid email/password and sets secure HttpOnly SameSite cookie', async () => {
-  const response = await worker.fetch(makeRequest('/api/auth/login', {
-    method: 'POST', headers: { Origin: env.APP_ORIGIN!, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'OWNER@example.test', password: 'LocalAdmin!Password2026' }),
-  }), env);
+test('passwords are stored as salted PBKDF2 hashes, never plaintext', async () => {
+  const row = db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', adminId);
+  assert.ok(row);
+  assert.match(row.password_hash, /^pbkdf2-sha256\$600000\$[A-Za-z0-9_-]+\$[A-Za-z0-9_-]+$/u);
+  assert.ok(!row.password_hash.includes(adminPassword));
+  assert.equal(await verifyPassword(adminPassword, row.password_hash), true);
+  assert.equal(await verifyPassword('wrong-password', row.password_hash), false);
+  // Two hashes of the same password must differ (unique salt).
+  const second = await hashPassword(adminPassword);
+  assert.notEqual(second, row.password_hash);
+});
+
+test('login accepts valid credentials and sets a Secure HttpOnly SameSite cookie', async () => {
+  const response = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'OWNER@example.test', password: adminPassword }),
+  });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { user: { id: fixture.id, role: 'admin' } });
+  const body = await response.json() as { user: { id: string; role: string } };
+  assert.equal(body.user.id, adminId);
+  assert.equal(body.user.role, 'admin');
   const cookie = response.headers.get('set-cookie') ?? '';
   assert.match(cookie, new RegExp(`^${SESSION_COOKIE}=`));
   assert.match(cookie, /HttpOnly/u);
   assert.match(cookie, /Secure/u);
   assert.match(cookie, /SameSite=Lax/u);
-  assert.equal(db.sessions.size, 1);
+  assert.doesNotMatch(cookie, /Max-Age=0/u);
+  // Only a digest is stored.
+  const sessions = db.all<{ token_hash: string }>('SELECT token_hash FROM sessions');
+  assert.equal(sessions.length, 1);
+  assert.ok(!cookie.includes(sessions[0].token_hash));
 });
 
-test('login rejects wrong passwords and rejects cross-origin attempts', async () => {
-  const wrong = await worker.fetch(makeRequest('/api/auth/login', {
-    method: 'POST', headers: { Origin: env.APP_ORIGIN!, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: fixture.email, password: 'not-the-password' }),
-  }), env);
+test('login rejects wrong passwords, unknown users and cross-origin attempts', async () => {
+  const wrong = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: adminEmail, password: 'not-the-password' }),
+  });
   assert.equal(wrong.status, 401);
-  assert.equal((await wrong.json() as { error: string }).error, 'Email or password is incorrect');
-  const crossOrigin = await worker.fetch(makeRequest('/api/auth/login', {
-    method: 'POST', headers: { Origin: 'https://attacker.invalid', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: fixture.email, password: 'LocalAdmin!Password2026' }),
-  }), env);
+  assert.equal((await wrong.json() as { error: string }).error, 'Email or password is incorrect.');
+
+  const unknown = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'nobody@example.test', password: 'whatever-password' }),
+  });
+  assert.equal(unknown.status, 401);
+  assert.equal((await unknown.json() as { error: string }).error, 'Email or password is incorrect.',
+    'unknown users and bad passwords must be indistinguishable');
+
+  const crossOrigin = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { Origin: 'https://attacker.invalid', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+  });
   assert.equal(crossOrigin.status, 403);
+  assert.equal(crossOrigin.headers.get('set-cookie'), null);
 });
 
-test('logout revokes session and clears cookie', async () => {
-  const login = await worker.fetch(makeRequest('/api/auth/login', {
-    method: 'POST', headers: { Origin: env.APP_ORIGIN!, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: fixture.email, password: 'LocalAdmin!Password2026' }),
-  }), env);
+test('login requires JSON and rejects oversized bodies', async () => {
+  const wrongType = await request('/api/auth/login', {
+    method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'text/plain' }, body: 'email=a',
+  });
+  assert.equal(wrongType.status, 415);
+  const huge = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: adminEmail, password: 'x'.repeat(5000) }),
+  });
+  assert.ok([413, 422].includes(huge.status), `expected a rejection, got ${huge.status}`);
+});
+
+test('logout revokes the session server-side and clears the cookie', async () => {
+  const login = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+  });
   const tokenCookie = login.headers.get('set-cookie')!.split(';')[0];
-  const logout = await worker.fetch(makeRequest('/api/auth/logout', {
-    method: 'POST', headers: { Origin: env.APP_ORIGIN!, Cookie: tokenCookie },
-  }), env);
+  const before = await request('/api/auth/me', { headers: { Cookie: tokenCookie } });
+  assert.equal(before.status, 200);
+
+  const logout = await request('/api/auth/logout', {
+    method: 'POST', headers: { Origin: ORIGIN, Cookie: tokenCookie },
+  });
   assert.equal(logout.status, 200);
   assert.match(logout.headers.get('set-cookie') ?? '', /Max-Age=0/u);
-  const session = await worker.fetch(makeRequest('/api/auth/me', { headers: { Cookie: tokenCookie } }), env);
-  assert.equal(session.status, 401);
+
+  const after = await request('/api/auth/me', { headers: { Cookie: tokenCookie } });
+  assert.equal(after.status, 401, 'the old cookie must not work after logout');
 });
 
-test('expired session is not accepted', async () => {
-  const token = await createSession(env, fixture.id, now - (SESSION_TTL_SECONDS + 10) * 1000);
-  const request = makeRequest('/api/auth/me', { headers: { Cookie: `${SESSION_COOKIE}=${token}` } });
-  assert.equal(await getPrincipal(request, env, now), null);
+test('expired and forged sessions are rejected', async () => {
+  const expired = await createSession(env as never, adminId, Date.now() - (SESSION_TTL_SECONDS + 10) * 1000);
+  const expiredRequest = new Request(`${ORIGIN}/api/auth/me`, { headers: { Cookie: `${SESSION_COOKIE}=${expired}` } });
+  assert.equal(await getPrincipal(expiredRequest, env as never), null);
+
+  const forged = await request('/api/auth/me', { headers: { Cookie: `${SESSION_COOKIE}=not-a-real-token` } });
+  assert.equal(forged.status, 401);
 });
 
-test('admin APIs deny anonymous and customer sessions but permit admin role to reach route', async () => {
-  const anonymous = await worker.fetch(makeRequest('/api/admin/products'), env);
+test('a disabled account cannot use an existing session', async () => {
+  const token = await createSession(env as never, customerId);
+  const cookie = `${SESSION_COOKIE}=${token}`;
+  assert.equal((await request('/api/auth/me', { headers: { Cookie: cookie } })).status, 200);
+  db.exec(`UPDATE users SET status = 'disabled' WHERE id = '${customerId}'`);
+  assert.equal((await request('/api/auth/me', { headers: { Cookie: cookie } })).status, 401);
+  db.exec(`UPDATE users SET status = 'active' WHERE id = '${customerId}'`);
+});
+
+test('admin APIs deny anonymous and customer sessions; failures leak nothing', async () => {
+  const anonymous = await request('/api/admin/dashboard');
   assert.equal(anonymous.status, 401);
 
-  const customerToken = await createSession(env, customerFixture.id);
-  const customer = await worker.fetch(makeRequest('/api/admin/products', { headers: { Cookie: `${SESSION_COOKIE}=${customerToken}` } }), env);
+  const customerToken = await createSession(env as never, customerId);
+  const customer = await request('/api/admin/dashboard', { headers: { Cookie: `${SESSION_COOKIE}=${customerToken}` } });
   assert.equal(customer.status, 403);
+  const body = await customer.json() as { error: string };
+  assert.doesNotMatch(body.error, /sql|d1|select|table|stack/iu);
 
-  const adminToken = await createSession(env, fixture.id);
-  const admin = await worker.fetch(makeRequest('/api/admin/products', { headers: { Cookie: `${SESSION_COOKIE}=${adminToken}` } }), env);
-  assert.equal(admin.status, 501, 'authenticated admin passes authorization; endpoint remains unimplemented in this phase');
+  const adminToken = await createSession(env as never, adminId);
+  const admin = await request('/api/admin/dashboard', { headers: { Cookie: `${SESSION_COOKIE}=${adminToken}` } });
+  assert.equal(admin.status, 200, 'authenticated admin reaches the dashboard');
 });
 
-test('server-side admin page authorization fails closed for unauthenticated, customer, and unavailable API', async () => {
-  const unauthorized = await hasAdminSession('', async () => new Response(null, { status: 401 }), 'https://mart.example.test');
+test('there is no public admin registration route', async () => {
+  for (const path of ['/api/admin/register', '/api/admin/signup', '/api/auth/admin-register']) {
+    const response = await request(path, {
+      method: 'POST',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'attacker@example.test', password: 'AttackerPass!2026' }),
+    });
+    assert.ok(response.status === 404 || response.status === 401 || response.status === 403,
+      `${path} must not create admin accounts (got ${response.status})`);
+  }
+  const admins = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM admin_users');
+  assert.equal(admins?.count, 1);
+});
+
+test('customer registration never grants an admin role', async () => {
+  const response = await request('/api/auth/register', {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'newcustomer@example.test', password: 'NewCustomerPass!2026',
+      contactName: 'New Shop', businessName: 'New Traders', phone: '9000000001',
+      role: 'admin', isAdmin: true,
+    }),
+  });
+  assert.equal(response.status, 201);
+  const created = db.get<{ role: string }>(
+    'SELECT role FROM admin_users WHERE user_id = (SELECT id FROM users WHERE email = ?)', 'newcustomer@example.test');
+  assert.equal(created, null, 'extra role fields from the client must be ignored');
+});
+
+test('server-side admin page authorization fails closed', async () => {
+  const unauthorized = await hasAdminSession('', async () => new Response(null, { status: 401 }));
   assert.equal(unauthorized, false);
-  const customer = await hasAdminSession('maharani_session=customer', async () => Response.json({ user: { role: 'customer' } }), 'https://mart.example.test');
+  const customer = await hasAdminSession('maharani_session=customer', async () => Response.json({ user: { role: 'customer' } }));
   assert.equal(customer, false);
-  const unavailable = await hasAdminSession('maharani_session=x', async () => { throw new Error('offline'); }, 'https://mart.example.test');
+  const unavailable = await hasAdminSession('maharani_session=x', async () => { throw new Error('offline'); });
   assert.equal(unavailable, false);
-  const admin = await hasAdminSession('maharani_session=admin', async () => Response.json({ user: { role: 'admin' } }), 'https://mart.example.test');
+  const admin = await hasAdminSession('maharani_session=admin', async () => Response.json({ user: { role: 'admin' } }));
   assert.equal(admin, true);
 });
+
+test('audit log records authentication events without secrets', async () => {
+  const rows = db.all<{ action: string; metadata_json: string }>('SELECT action, metadata_json FROM audit_logs');
+  assert.ok(rows.some((row) => row.action === 'auth.login'));
+  for (const row of rows) {
+    assert.doesNotMatch(row.metadata_json, /password|pbkdf2|hash|token/iu);
+  }
+});
+
+test.after(() => db?.close());

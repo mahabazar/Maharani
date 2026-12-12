@@ -26,12 +26,35 @@ export function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
+/**
+ * `Secure` is applied whenever the deployment is not plain-HTTP local
+ * development. The Worker cannot see the browser scheme behind the proxy, so
+ * callers pass `env.APP_ENV` and production origins are always HTTPS.
+ */
 export function sessionCookie(token: string, secure: boolean): string {
   return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${SESSION_TTL_SECONDS}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
 export function clearedSessionCookie(secure: boolean): string {
   return `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+}
+
+export function cookieSecurity(env: Env): boolean {
+  return (env.APP_ENV ?? 'local') !== 'local';
+}
+
+/** Revoke every other session for a user (used after password changes). */
+export async function revokeAllSessions(env: Env, userId: string, exceptSessionId?: string): Promise<void> {
+  if (exceptSessionId) {
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').bind(userId, exceptSessionId).run();
+  } else {
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run();
+  }
+}
+
+/** Housekeeping: remove expired sessions. Safe to call opportunistically. */
+export async function pruneExpiredSessions(env: Env, now = Date.now()): Promise<void> {
+  await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now).run();
 }
 
 
